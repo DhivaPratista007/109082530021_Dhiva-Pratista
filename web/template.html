@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Proyeksi Penjualan Produk Viral: Perpangkatan Naif vs Cepat</title>
+<style>
+  :root { --navy:#0B2A4A; --orange:#F28C28; --bg:#f4f6f9; --card:#fff; --tx:#1b2733; --mut:#5b6b7a; --bd:#dde3ea; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: system-ui, Segoe UI, Roboto, sans-serif; background:var(--bg); color:var(--tx); }
+  header { background:var(--navy); color:#fff; padding:24px 20px; }
+  header h1 { margin:0 0 6px; font-size:22px; }
+  header p { margin:0; color:#c9d6e4; font-size:14px; }
+  main { max-width:960px; margin:0 auto; padding:20px; }
+  .card { background:var(--card); border:1px solid var(--bd); border-radius:12px; padding:18px; margin-bottom:18px; }
+  h2 { margin:0 0 12px; font-size:17px; color:var(--navy); }
+  .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(160px,1fr)); gap:12px; }
+  .stat { background:var(--bg); border-radius:10px; padding:12px; }
+  .stat b { display:block; font-size:20px; color:var(--navy); }
+  .stat span { font-size:12px; color:var(--mut); }
+  .controls { display:flex; flex-wrap:wrap; gap:14px; align-items:end; margin-bottom:12px; }
+  label { font-size:13px; color:var(--mut); display:flex; flex-direction:column; gap:4px; }
+  input[type=number] { padding:7px 9px; border:1px solid var(--bd); border-radius:8px; width:130px; font-size:14px; }
+  label.chk { flex-direction:row; align-items:center; gap:6px; }
+  canvas { width:100%; height:auto; display:block; }
+  table { width:100%; border-collapse:collapse; font-size:13px; margin-top:12px; }
+  th, td { padding:7px 10px; border-bottom:1px solid var(--bd); text-align:right; }
+  th:first-child, td:first-child { text-align:left; }
+  th { background:var(--bg); color:var(--navy); }
+  .note { font-size:13px; color:var(--mut); margin:8px 0 0; line-height:1.5; }
+  .result { font-size:15px; margin:6px 0 10px; }
+  .result b { color:var(--orange); }
+</style>
+</head>
+<body>
+<header>
+  <h1>Proyeksi Penjualan Produk Viral</h1>
+  <p>Perbandingan Perpangkatan Naif O(n) vs Perpangkatan Cepat O(log n) | Amazon Products Dataset 2023</p>
+</header>
+<main>
+
+  <div class="card">
+    <h2>Ringkasan Data</h2>
+    <div class="grid" id="info"></div>
+    <p class="note">Laju pertumbuhan per produk dihitung sebagai <code>boughtInLastMonth / reviews</code> (maks. 1). Faktor pertumbuhan <code>r = 1 + median laju</code>. Model proyeksi: <code>P(t) = P0 &times; r<sup>t</sup></code>.</p>
+  </div>
+
+  <div class="card">
+    <h2>Grafik Perbandingan Running Time (diukur oleh program C++)</h2>
+    <div class="controls">
+      <label class="chk"><input type="checkbox" id="logRun"> Skala logaritmik (sumbu Y)</label>
+    </div>
+    <canvas id="cvRun" width="900" height="360"></canvas>
+    <table id="tblRun"></table>
+    <p class="note">Perpangkatan naif tumbuh linear terhadap n (O(n)), sedangkan perpangkatan cepat hampir datar (O(log n)).</p>
+  </div>
+
+  <div class="card">
+    <h2>Grafik Proyeksi Penjualan P(t) = P0 &times; r<sup>t</sup></h2>
+    <div class="controls">
+      <label>Penjualan awal P0 <input type="number" id="p0" min="0" step="any"></label>
+      <label>Faktor pertumbuhan r <input type="number" id="rr" min="0" step="0.001"></label>
+      <label>Horizon T (bulan) <input type="number" id="TT" min="1" max="1000" step="1"></label>
+      <label class="chk"><input type="checkbox" id="logProj"> Skala logaritmik</label>
+    </div>
+    <div class="result" id="hasil"></div>
+    <canvas id="cvProj" width="900" height="360"></canvas>
+    <p class="note">Perhitungan r<sup>t</sup> pada halaman ini memakai perpangkatan cepat (rekursif).</p>
+  </div>
+
+</main>
+
+<script>
+const DATA = __DATA__;
+const $ = id => document.getElementById(id);
+
+function powFast(a, n) { if (n === 0) return 1; const h = powFast(a, Math.floor(n / 2)); return n % 2 === 0 ? h * h : h * h * a; }
+
+function fmt(v) {
+  if (v === 0) return '0';
+  const a = Math.abs(v);
+  if (a >= 1e6 || a < 1e-2) return v.toExponential(1);
+  return String(+v.toPrecision(3));
+}
+
+function drawChart(cv, labels, series, log, xTitle, yTitle) {
+  const ctx = cv.getContext('2d'), W = cv.width, H = cv.height;
+  ctx.clearRect(0, 0, W, H);
+  ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, W, H);
+  const m = { l: 74, r: 20, t: 34, b: 56 }, pw = W - m.l - m.r, ph = H - m.t - m.b, N = labels.length;
+  const tf = v => log ? Math.log10(Math.max(v, 1e-9)) : v;
+  const vals = []; series.forEach(s => s.ys.forEach(y => vals.push(tf(y))));
+  let lo = log ? Math.floor(Math.min(...vals)) : 0, hi = Math.max(...vals);
+  if (log) hi = Math.ceil(hi);
+  if (!(hi > lo)) hi = lo + 1;
+  const X = i => m.l + (N === 1 ? pw / 2 : i * pw / (N - 1));
+  const Y = v => m.t + ph - (tf(v) - lo) / (hi - lo) * ph;
+  ctx.font = '12px system-ui, sans-serif'; ctx.lineWidth = 1;
+  for (let k = 0; k <= 5; k++) {
+    const tv = lo + (hi - lo) * k / 5, y = m.t + ph - k * ph / 5;
+    ctx.strokeStyle = '#e3e8ee'; ctx.beginPath(); ctx.moveTo(m.l, y); ctx.lineTo(W - m.r, y); ctx.stroke();
+    ctx.fillStyle = '#444'; ctx.textAlign = 'right'; ctx.fillText(fmt(log ? Math.pow(10, tv) : tv), m.l - 8, y + 4);
+  }
+  const step = Math.ceil(N / 10);
+  ctx.textAlign = 'center'; ctx.fillStyle = '#444';
+  for (let i = 0; i < N; i++) if (i % step === 0 || i === N - 1) ctx.fillText(labels[i], X(i), m.t + ph + 18);
+  ctx.fillText(xTitle, m.l + pw / 2, H - 10);
+  ctx.save(); ctx.translate(16, m.t + ph / 2); ctx.rotate(-Math.PI / 2); ctx.fillText(yTitle, 0, 0); ctx.restore();
+  ctx.strokeStyle = '#999'; ctx.strokeRect(m.l, m.t, pw, ph);
+  series.forEach(s => {
+    ctx.strokeStyle = s.color; ctx.fillStyle = s.color; ctx.lineWidth = 2.5; ctx.beginPath();
+    s.ys.forEach((y, i) => i ? ctx.lineTo(X(i), Y(y)) : ctx.moveTo(X(i), Y(y)));
+    ctx.stroke();
+    s.ys.forEach((y, i) => { if (N <= 30) { ctx.beginPath(); ctx.arc(X(i), Y(y), 3.5, 0, 7); ctx.fill(); } });
+  });
+  let lx = m.l + 10;
+  ctx.textAlign = 'left';
+  series.forEach(s => {
+    ctx.fillStyle = s.color; ctx.fillRect(lx, 11, 14, 4);
+    ctx.fillStyle = '#222'; ctx.fillText(s.name, lx + 20, 17);
+    lx += 40 + ctx.measureText(s.name).width;
+  });
+}
+
+function renderInfo() {
+  const d = DATA;
+  const items = [
+    ['Sumber data', d.sumber === 'dataset' ? 'Dataset Amazon' : 'Default (tanpa dataset)'],
+    ['Jumlah sampel', d.sampel],
+    ['Laju rata-rata', d.gMean.toFixed(6)],
+    ['Laju median', d.gMedian.toFixed(6)],
+    ['Faktor r', d.r.toFixed(6)]
+  ];
+  $('info').innerHTML = items.map(x => '<div class="stat"><b>' + x[1] + '</b><span>' + x[0] + '</span></div>').join('');
+}
+
+function renderRun() {
+  const rt = DATA.runtime, labels = rt.map(x => x.n);
+  drawChart($('cvRun'), labels, [
+    { name: 'Naif iteratif O(n)', color: '#d9534f', ys: rt.map(x => x.naif) },
+    { name: 'Cepat rekursif O(log n)', color: '#0B2A4A', ys: rt.map(x => x.cepat) }
+  ], $('logRun').checked, 'Ukuran input n', 'Running time (mikrodetik)');
+  $('tblRun').innerHTML = '<tr><th>n</th><th>Naif (&micro;s)</th><th>Cepat (&micro;s)</th><th>Rasio naif/cepat</th></tr>' +
+    rt.map(x => '<tr><td>' + x.n + '</td><td>' + x.naif.toFixed(5) + '</td><td>' + x.cepat.toFixed(5) + '</td><td>' + (x.cepat > 0 ? (x.naif / x.cepat).toFixed(2) + 'x' : '-') + '</td></tr>').join('');
+}
+
+function renderProj() {
+  const p0 = parseFloat($('p0').value), r = parseFloat($('rr').value);
+  let T = parseInt($('TT').value);
+  if (!(T >= 1)) T = 1; if (T > 1000) T = 1000;
+  if (isNaN(p0) || isNaN(r)) return;
+  const labels = [], ys = [];
+  for (let t = 0; t <= T; t++) { labels.push(t); ys.push(p0 * powFast(r, t)); }
+  $('hasil').innerHTML = 'Proyeksi setelah <b>' + T + '</b> bulan: <b>' + fmt(ys[T]) + '</b> (dari P0 = ' + p0 + ', r = ' + r + ')';
+  drawChart($('cvProj'), labels, [{ name: 'P(t) = P0 x r^t', color: '#F28C28', ys: ys }], $('logProj').checked, 'Waktu t (bulan)', 'Penjualan P(t)');
+}
+
+$('p0').value = DATA.p0; $('rr').value = DATA.r.toFixed(6); $('TT').value = DATA.T;
+['p0', 'rr', 'TT'].forEach(id => $(id).addEventListener('input', renderProj));
+$('logProj').addEventListener('change', renderProj);
+$('logRun').addEventListener('change', renderRun);
+renderInfo(); renderRun(); renderProj();
+</script>
+</body>
+</html>
